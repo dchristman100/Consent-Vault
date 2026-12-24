@@ -14,12 +14,12 @@ export const runtime = 'nodejs'
 const PAGE_W = 612, PAGE_H = 792, M = 54, LINE = 1.35
 const INK = rgb(0.1, 0.1, 0.094), MUTED = rgb(0.29, 0.29, 0.28), EMBER = rgb(1, 0.54, 0.24)
 
-// Standard PDF fonts only cover Windows-1252; swap the rest for close ASCII so nothing breaks.
+// Standard PDF fonts only cover Windows-1252; swap the rest for close ASCII so nothing breaks. The bullet is in it.
 function clean(s: string): string {
   return String(s ?? '')
     .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-')
     .replace(/\u2026/g, '...').replace(/[\u00A0\u2009\u202F]/g, ' ').replace(/\u2122/g, '(TM)')
-    .replace(/[^\x09\x0A\x0D\x20-\x7E\u00A1-\u00FF]/g, '')
+    .replace(/[^\x09\x0A\x0D\x20-\x7E\u00A1-\u00FF\u2022]/g, '')
 }
 
 class Writer {
@@ -108,7 +108,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
 
   // signatures
   w.rule()
-  w.need(150)
+  // The drawn block is at most 105 points high: a 60-point signature image and three lines of text.
+  w.need(105)
   const colW = (PAGE_W - 2 * M - 24) / 2, top = w.y
   let leftY = top
   if (typeof s.image === 'string' && s.image.startsWith('data:image/')) {
