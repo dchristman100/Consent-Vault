@@ -18,17 +18,19 @@ export async function tellDealDesk(agreementId: string): Promise<void> {
 }
 
 const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '')
-const list = (v: unknown, n: number, each: number) => (Array.isArray(v) ? v.map((x) => line(x, each)).filter(Boolean).slice(0, n) : [])
+const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => line(x, 5000)).filter(Boolean) : [])
 const cents = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) <= 10_000_000 ? (v as number) : 0)
 
 export type Details = { error: string } | { error?: undefined; body: string; terms: Record<string, unknown>; company: string; signer_name: string; signer_email: string; payment_url: string; funding: number; ref: string }
 /** Checks everything again here, because this is what a client signs. */
 export function readDetails(b: any): Details {
-  const company = line(b?.company, 160), signer_name = line(b?.signer_name, 120), signer_email = line(b?.signer_email, 200).toLowerCase(), ref = line(b?.deal_id, 80), payment_url = line(b?.payment_url, 500), hours = line(b?.hours, 300)
-  const trades = (Array.isArray(b?.trades) ? b.trades : []).slice(0, 30).map((t: any) => ({ name: line(t?.name, 80), organic: cents(t?.organic), paid: cents(t?.paid), unit: t?.unit === 'call' ? 'call' : 'appointment' }))
+  const company = line(b?.company, 160), signer_name = line(b?.signer_name, 120), signer_email = line(b?.signer_email, 200).toLowerCase(), ref = line(b?.deal_id, 80), payment_url = line(b?.payment_url, 500), hours = line(b?.hours, 5000)
+  const trades = (Array.isArray(b?.trades) ? b.trades : []).map((t: any) => ({ name: line(t?.name, 200), organic: cents(t?.organic), paid: cents(t?.paid), unit: t?.unit === 'call' ? 'call' : 'appointment' }))
   const m = { activation: cents(b?.activation), due_today: cents(b?.due_today), initial_funding: cents(b?.initial_funding), min_balance: cents(b?.min_balance), auto_recharge: cents(b?.auto_recharge) }
-  const organic = list(b?.organic, 20, 80), custom = list(b?.custom, 20, 300), call_desk = b?.call_desk === true
+  const organic = list(b?.organic), custom = list(b?.custom), call_desk = b?.call_desk === true
   if (!company || !signer_name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signer_email) || !ref) return { error: 'The company, signer name, signer email and deal are required.' }
+  // Never cut contract words short without saying so.
+  if (hours.length > 500 || organic.length > 20 || organic.some((x) => x.length > 100) || custom.length > 50 || custom.some((x) => x.length > 1000) || trades.length > 30) return { error: 'Something on this deal is too long for the agreement. Shorten it first.' }
   if (!trades.length || trades.some((t: any) => !t.name || !(t.organic || t.paid))) return { error: 'Every trade needs a name and a price.' }
   if (Object.values(m).some((x) => !x) || m.due_today > m.activation) return { error: 'Check the amounts.' }
   if (call_desk && !hours) return { error: 'Add the operating hours for live transfers.' }
