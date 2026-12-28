@@ -1,7 +1,8 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { after, NextResponse, type NextRequest } from 'next/server'
 import { q, clientIp, validToken } from '@/lib/esign/db'
 import { loadAgreement, expired, sha256 } from '@/lib/esign/agreements'
 import { initialsKeys } from '@/lib/esign/markdown'
+import { sendSignedCopyOnce } from '@/lib/esign/signed-copy'
 
 export const dynamic = 'force-dynamic'
 
@@ -104,6 +105,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       JSON.stringify({ method, record_sha256: record, cv_session_id: evidence.cv_session_id }),
       JSON.stringify({ by: countersignature.signer_name, method: 'automatic' }),
     ])
+    // Runs after the response is sent; it never throws and records its own outcome in esign.events.
+    after(() => sendSignedCopyOnce(token))
     return NextResponse.json({ ok: true, signed_at: signedAt, payment_url: a.payment_url || '' })
   } catch (e) {
     console.error('[esign] sign failed', e)

@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { Dancing_Script } from 'next/font/google'
-import { loadAgreement, fmtStamp } from '@/lib/esign/agreements'
+import { loadAgreement, fmtDate, fmtStamp } from '@/lib/esign/agreements'
 import { mdToHtml } from '@/lib/esign/markdown'
 import { validToken } from '@/lib/esign/db'
+import { copyEmailedAt } from '@/lib/esign/signed-copy'
 import { BrandBar, Notice } from '../../brand'
 import PrintButton from './print-button'
 
@@ -18,6 +19,7 @@ export default async function CopyPage({ params }: { params: Promise<{ token: st
   const a = await loadAgreement(token).catch(() => null)
   if (!a) return <Notice title="We couldn't find this agreement" />
   if (a.status !== 'signed' || !a.signature) return <Notice title="Not signed yet">Open the signing link from your email to sign.</Notice>
+  const emailedAt = await copyEmailedAt(a).catch(() => null)
   const s = a.signature
   const ev = a.evidence || {}
   const cs = a.countersignature || {}
@@ -67,6 +69,7 @@ export default async function CopyPage({ params }: { params: Promise<{ token: st
             <dt>Agreement text SHA-256</dt><dd><code>{a.body_sha256}</code></dd>
             <dt>Record SHA-256</dt><dd><code>{a.record_sha256}</code></dd>
           </dl>
+          {emailedAt ? <p style={{ margin: '16px 0 0' }}>A copy was emailed to {a.signer_email} on {fmtDate(emailedAt)}.</p> : null}
         </section>
       </main>
     </div>

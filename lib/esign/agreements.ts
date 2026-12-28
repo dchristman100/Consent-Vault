@@ -60,3 +60,7 @@ export function fmtStamp(iso: string | null | undefined): string {
   const d = new Date(iso)
   return d.toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'long', timeStyle: 'long' })
 }
+
+export function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', dateStyle: 'long' })
+}
