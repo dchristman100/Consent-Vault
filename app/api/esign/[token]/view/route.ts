@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { after, NextResponse, type NextRequest } from 'next/server'
 import { q, clientIp, validToken } from '@/lib/esign/db'
+import { tellDealDesk } from '@/lib/esign/deal-desk'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,6 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         clientIp(request.headers),
         (request.headers.get('user-agent') || '').slice(0, 400),
       ])
+      after(() => tellDealDesk(rows[0].id))
     }
     return NextResponse.json({ ok: true })
   } catch {

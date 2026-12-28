@@ -3,10 +3,12 @@ import { q, clientIp, validToken } from '@/lib/esign/db'
 import { loadAgreement, expired, sha256 } from '@/lib/esign/agreements'
 import { initialsKeys } from '@/lib/esign/markdown'
 import { sendSignedCopyOnce } from '@/lib/esign/signed-copy'
+import { tellDealDesk } from '@/lib/esign/deal-desk'
 
 export const dynamic = 'force-dynamic'
 
 const MAX_IMAGE = 450_000
+const UPDATED = 'This agreement was updated. Reload this page to read the latest version, then sign.'
 const clean = (v: unknown, n = 200) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '')
 
 /**
@@ -30,6 +32,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (a.status === 'void') return NextResponse.json({ error: 'This agreement was withdrawn.' }, { status: 410 })
     if (expired(a)) return NextResponse.json({ error: 'This signing link has expired.' }, { status: 410 })
     if (sha256(a.body_md) !== a.body_sha256) return NextResponse.json({ error: 'This agreement failed an integrity check. Ask for a new link.' }, { status: 409 })
+
+    // The page sends the fingerprint of the text it showed. If the text changed since, the client has to read it again.
+    if (body?.body_sha256 && body.body_sha256 !== a.body_sha256) return NextResponse.json({ error: UPDATED }, { status: 409 })
 
     const inputs: Record<string, string> = {}
     for (const i of a.client_inputs) {
@@ -94,10 +99,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           set status = 'signed', signed_at = $2, signature = $3::jsonb, evidence = $4::jsonb,
               countersigned_at = $2, countersignature = $5::jsonb, record_sha256 = $6,
               viewed_at = coalesce(viewed_at, $2), updated_at = now()
-        where token = $1 and status in ('sent','viewed') returning id`,
-      [token, signedAt, JSON.stringify(signature), JSON.stringify(evidence), JSON.stringify(countersignature), record],
+        where token = $1 and status in ('sent','viewed') and body_sha256 = $7 returning id`,
+      [token, signedAt, JSON.stringify(signature), JSON.stringify(evidence), JSON.stringify(countersignature), record, a.body_sha256],
     )
-    if (!rows[0]) return NextResponse.json({ error: 'This agreement was already signed or withdrawn.' }, { status: 409 })
+    if (!rows[0]) return NextResponse.json({ error: 'This agreement was already signed, withdrawn or updated. Reload this page.' }, { status: 409 })
     await q(`insert into esign.events (agreement_id, kind, ip, user_agent, detail) values ($1, 'signed', $2, $3, $4::jsonb), ($1, 'countersigned', null, null, $5::jsonb)`, [
       a.id,
       evidence.ip,
@@ -106,7 +111,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       JSON.stringify({ by: countersignature.signer_name, method: 'automatic' }),
     ])
     // Runs after the response is sent; it never throws and records its own outcome in esign.events.
-    after(() => sendSignedCopyOnce(token))
+    after(async () => { await Promise.all([sendSignedCopyOnce(token), tellDealDesk(a.id)]) })
     return NextResponse.json({ ok: true, signed_at: signedAt, payment_url: a.payment_url || '' })
   } catch (e) {
     console.error('[esign] sign failed', e)

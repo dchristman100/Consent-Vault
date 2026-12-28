@@ -45,6 +45,7 @@ export default async function SignPage({ params, searchParams }: { params: Promi
           status={a.status}
           paid={sp.paid === '1'}
           segments={segments(a.body_md)}
+          bodySha256={a.body_sha256}
           inputs={a.client_inputs.map((i) => ({
             ...i,
             value: i.value || (i.key === 'business_name' ? a.company || '' : i.key === 'signer_name' ? a.signer_name || '' : ''),

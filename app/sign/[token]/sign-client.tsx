@@ -9,6 +9,7 @@ type Props = {
   status: string
   paid: boolean
   segments: Segment[]
+  bodySha256: string
   inputs: Input[]
   provider: { company?: string; signer_name?: string; signer_title?: string }
   paymentUrl: string
@@ -157,6 +158,7 @@ export default function SignClient(p: Props) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          body_sha256: p.bodySha256,
           inputs: vals,
           initials,
           method: mode,
