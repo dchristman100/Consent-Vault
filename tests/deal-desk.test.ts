@@ -5,6 +5,7 @@ vi.mock('next/server', async (orig) => ({ ...(await orig<typeof import('next/ser
 import { NextRequest } from 'next/server'
 import { sha256 } from '@/lib/esign/agreements'
 import { DELETE, GET, POST, PUT } from '@/app/api/esign/deal-desk/route'
+import { POST as preview } from '@/app/api/esign/deal-desk/preview/route'
 import { POST as sign } from '@/app/api/esign/[token]/sign/route'
 import { readDetails, tellDealDesk } from '@/lib/esign/deal-desk'
 import { QA_V112_BODY } from '@/lib/esign/templates/qa-v1-12'
@@ -35,6 +36,14 @@ describe('the Deal Desk door', () => {
     await POST(req('POST', details())); const before = row.body_sha256; expect((await PUT(req('PUT', { ...details({ company: 'New Name' }), id: ID }))).status).toBe(200); expect(row.body_sha256).not.toBe(before); expect(row.body_sha256).toBe(sha256(row.body_md))
     row.status = 'signed'; expect((await PUT(req('PUT', { ...details(), id: ID }))).status).toBe(409); expect((await DELETE(req('DELETE', undefined, `?id=${ID}`))).status).toBe(409)
     expect(((await (await GET(req('GET', undefined, `?id=${ID}`))).json()) as any).pdf_url).toMatch(/\/pdf$/)
+  })
+})
+describe('reading and editing the text', () => {
+  const mine = (t: string) => ({ ...details(), body_md: t }), long = '# Mine\r\n\n' + 'Words David changed. '.repeat(20)
+  it('previews without a link and saves nothing', async () => { const r = await preview(req('POST', details({ payment_url: '' }))); expect(((await r.json()) as any).body_md).toContain('Acme Test Co'); expect(m.q).not.toHaveBeenCalled(); expect((await preview(req('POST', details(), '', 'x'.repeat(48)))).status).toBe(401) })
+  it('keeps an edited text exactly, and the standard text comes back without one', async () => {
+    await POST(req('POST', mine(long))); expect(row.body_md).toBe(long.replace('\r\n', '\n')); expect(row.body_sha256).toBe(sha256(row.body_md)); await PUT(req('PUT', { ...details(), id: ID })); expect(row.body_md).toBe(body()); await PUT(req('PUT', { ...mine(long), id: ID })); expect(row.body_md).toContain('# Mine')
+    for (const bad of ['', 'short', long + '{{company}}', 'x'.repeat(200_001)]) expect((await PUT(req('PUT', { ...mine(bad), id: ID }))).status).toBe(400); row.status = 'signed'; expect((await PUT(req('PUT', { ...mine(long), id: ID }))).status).toBe(409)
   })
 })
 describe('the text', () => {

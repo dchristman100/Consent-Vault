@@ -21,9 +21,19 @@ const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\u0
 const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => line(x, 5000)).filter(Boolean) : [])
 const cents = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) <= 10_000_000 ? (v as number) : 0)
 
+/** Text David edited for one deal. Kept exactly as he wrote it. Null means the standard text. */
+export function editedText(v: unknown): { error: string } | { error?: undefined; text: string | null } {
+  if (v === undefined || v === null) return { text: null }
+  const text = typeof v === 'string' ? v.replace(/\r\n?/g, '\n') : ''
+  if (text.trim().length < 200) return { error: "The agreement text can't be empty." }
+  if (text.length > 200_000) return { error: 'The agreement text is too long.' }
+  if (/\{\{\w+\}\}/.test(text)) return { error: 'The agreement still has a blank to fill in.' }
+  return { text }
+}
+
 export type Details = { error: string } | { error?: undefined; body: string; terms: Record<string, unknown>; company: string; signer_name: string; signer_email: string; payment_url: string; funding: number; ref: string }
 /** Checks everything again here, because this is what a client signs. */
-export function readDetails(b: any): Details {
+export function readDetails(b: any, preview = false): Details {
   const company = line(b?.company, 160), signer_name = line(b?.signer_name, 120), signer_email = line(b?.signer_email, 200).toLowerCase(), ref = line(b?.deal_id, 80), payment_url = line(b?.payment_url, 500), hours = line(b?.hours, 5000)
   const trades = (Array.isArray(b?.trades) ? b.trades : []).map((t: any) => ({ name: line(t?.name, 200), organic: cents(t?.organic), paid: cents(t?.paid), unit: t?.unit === 'call' ? 'call' : 'appointment' }))
   const m = { activation: cents(b?.activation), due_today: cents(b?.due_today), initial_funding: cents(b?.initial_funding), min_balance: cents(b?.min_balance), auto_recharge: cents(b?.auto_recharge) }
@@ -35,7 +45,7 @@ export function readDetails(b: any): Details {
   if (Object.values(m).some((x) => !x) || m.due_today > m.activation) return { error: 'Check the amounts.' }
   if (call_desk && !hours) return { error: 'Add the operating hours for live transfers.' }
   if (organic.length && b?.reservation !== QA_V112_RESERVATION) return { error: 'Agreement v1.12 says the Reservation Fee is $500. This deal uses another amount, so the agreement text has to change first.' }
-  if (!/^https:\/\/buy\.stripe\.com\/[^\s"<>]+$/i.test(payment_url)) return { error: 'The launch funding link has to be a real Stripe link.' }
+  if (!preview && !/^https:\/\/buy\.stripe\.com\/[^\s"<>]+$/i.test(payment_url)) return { error: 'The launch funding link has to be a real Stripe link.' }
   const d = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0 })
   // One price reads exactly as today. Two prices only happen on a deal with organic and paid cities.
   const text = trades.map((t: any) => (t.organic && t.paid && t.organic !== t.paid ? `${t.name} (organic ${d(t.organic)}, paid ${d(t.paid)} per ${t.unit})` : `${t.name} (${d(t.organic || t.paid)} per ${t.unit})`)).join(', ')
