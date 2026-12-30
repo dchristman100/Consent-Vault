@@ -4,7 +4,6 @@ import { q } from '@/lib/esign/db'
 import { sha256 } from '@/lib/esign/agreements'
 import { editedText, readDetails } from '@/lib/esign/deal-desk'
 import { handle, json } from '@/lib/esign/deal-desk-door'
-import { QA_V112_KEY, QA_V112_TITLE } from '@/lib/esign/templates/qa-v1-12'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,7 +39,7 @@ export const POST = (request: NextRequest) => handle(request, async () => {
   const rows = await q(
     `insert into esign.agreements (token, status, template_key, title, body_md, body_sha256, terms, client_inputs, provider, signer_name, signer_email, company, opp_ref, payment_url, amount_cents, created_by, expires_at)
      values ($1, 'sent', $2, $3, $4, $5, $6::jsonb, '[]'::jsonb, $7::jsonb, $8, $9, $10, $11, $12, $13, 'deal-desk', now() + interval '30 days') returning ${FIELDS}`,
-    [randomBytes(24).toString('base64url'), QA_V112_KEY, QA_V112_TITLE, body, sha256(body), terms, JSON.stringify(PROVIDER), d.signer_name, d.signer_email, d.company, d.ref, d.payment_url, d.funding],
+    [randomBytes(24).toString('base64url'), d.key, d.title, body, sha256(body), terms, JSON.stringify(PROVIDER), d.signer_name, d.signer_email, d.company, d.ref, d.payment_url || null, d.funding],
   )
   await event(rows[0].id, 'created', { by: 'deal-desk' })
   return json(shape(rows[0], request))
@@ -56,7 +55,7 @@ export const PUT = (request: NextRequest) => handle(request, async () => {
     `update esign.agreements set status = 'sent', viewed_at = null, body_md = $3, body_sha256 = $4, terms = $5::jsonb, signer_name = $6, signer_email = $7, company = $8, payment_url = $9, amount_cents = $10,
             title = $11, template_key = $12, expires_at = now() + interval '30 days', updated_at = now()
       where id = $1 and opp_ref = $2 and created_by = 'deal-desk' and status in ('sent','viewed') returning ${FIELDS}`,
-    [b.id, d.ref, body, sha256(body), terms, d.signer_name, d.signer_email, d.company, d.payment_url, d.funding, QA_V112_TITLE, QA_V112_KEY],
+    [b.id, d.ref, body, sha256(body), terms, d.signer_name, d.signer_email, d.company, d.payment_url || null, d.funding, d.title, d.key],
   ) : []
   if (!rows[0]) return json({ error: 'A signed or voided agreement cannot be changed.' }, 409)
   await event(rows[0].id, 'edited', { by: 'deal-desk', body_sha256: sha256(body), text_edited: body !== d.body })

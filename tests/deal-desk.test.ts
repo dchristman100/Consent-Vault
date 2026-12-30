@@ -53,6 +53,13 @@ describe('the text', () => {
     expect(t).not.toContain('{{'); expect(t).toContain('- One-time activation: $1,500, paid as $500 up front and $1,000 at the launch call'); expect(t).toContain('- Trades and price: Siding ($297 per appointment)')
   })
   it('leaves out the Reservation Fee without organic cities, and never cuts a clause short', () => { const t = body({ organic: [] }); expect(t).not.toContain('4.11'); expect(t).not.toContain('Reservation Fee:'); expect(body()).toContain('**4.11'); expect(body({ due_today: 150000 })).toContain('paid in full up front') })
+  it('takes a city package only when its text shows the same company and amounts', () => {
+    const text = 'Acme Co. $2,750 $750 $1,250 $2,000 $4,750 '.padEnd(300, 'x'), p = (o: object = {}) => readDetails({ package: 'appointment', deal_id: 'd1', company: 'Acme Co', signer_name: 'Pat', signer_email: 'pat@example.com', activation: 275000, reservation: 75000, system: 125000, payment_url: 'https://buy.stripe.com/abc', body_md: text, ...o }) as any
+    expect(p()).toMatchObject({ key: 'shift-city-appointment-v1', funding: 475000, body: text })
+    expect(p({ activation: 300000 }).error).toContain('$3,000'); expect(p({ company: 'Other Co' }).error).toContain('Other Co'); expect(p({ body_md: undefined }).error).toContain('missing')
+    expect(p({ package: 'call' }).error).toContain('amounts'); expect(p({ package: 'x' }).error).toContain('not known'); expect(p({ payment_url: 'https://example.com' }).error).toContain('Stripe')
+    expect(p({ payment_url: '' })).toMatchObject({ payment_url: '', funding: 0 })
+  })
   it('refuses amounts the text does not say', () => { expect((readDetails(details({ reservation: 40000 })) as any).error).toContain('$500'); expect((readDetails(details({ payment_url: 'https://evil.example/x' })) as any).error).toBeTruthy(); expect((readDetails(details({ trades: [{ name: 'Siding', organic: 0 }] })) as any).error).toBeTruthy() })
   it('keeps a client name from filling another blank', () => { expect(body({ company: 'Acme {{organic}} $& Co' })).toContain('Client business name: Acme {{organic}} $& Co') })
 })
