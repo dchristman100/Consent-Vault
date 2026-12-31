@@ -9,10 +9,12 @@ export const dynamic = 'force-dynamic'
 
 /**
  * Server to server only: the ShiFt Deal Desk creates, reads, edits and voids its own agreements here.
- * It never sees or changes an agreement it didn't create. No CORS headers, so no web page can call it.
+ * It can also read an agreement that was linked to one of its deals (./link), but it only changes the ones it created. No CORS headers, so no web page can call it.
  */
 const PROVIDER = { company: 'ShiFt', legal_name: 'eWorkForce Technologies, Inc. d/b/a ShiFt', signer_name: 'David Christman', signer_title: 'Founder' }
-const FIELDS = 'id, token, status, title, template_key, created_at, viewed_at, signed_at, countersigned_at, void_at, expires_at, body_sha256'
+const FIELDS = 'id, token, status, title, template_key, created_at, viewed_at, signed_at, countersigned_at, void_at, expires_at, body_sha256, client_first_viewed_at, client_last_viewed_at, client_view_count'
+/** The last time someone at ShiFt looked at it. */
+const PREVIEW = `(select json_build_object('at', e.at, 'by', e.detail->>'by') from esign.events e where e.agreement_id = esign.agreements.id and e.detail->>'viewer' = 'preview' order by e.id desc limit 1) as last_preview`
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i
 
 function shape(r: any, request: NextRequest) {
@@ -24,7 +26,7 @@ const event = (id: string, kind: string, detail: object) => q('insert into esign
 export const GET = (request: NextRequest) => handle(request, async () => {
   const id = request.nextUrl.searchParams.get('id') || ''
   if (!id) return json({ ok: true })
-  const rows = UUID.test(id) ? await q(`select ${FIELDS}, body_md, signer_name, signer_email from esign.agreements where id = $1 and created_by = 'deal-desk'`, [id]) : []
+  const rows = UUID.test(id) ? await q(`select ${FIELDS}, ${PREVIEW}, body_md, signer_name, signer_email from esign.agreements where id = $1 and (created_by = 'deal-desk' or terms->>'deal_desk_id' is not null)`, [id]) : []
   return rows[0] ? json(shape(rows[0], request)) : json({ error: 'That agreement is not here.' }, 404)
 })
 
@@ -45,14 +47,14 @@ export const POST = (request: NextRequest) => handle(request, async () => {
   return json(shape(rows[0], request))
 })
 
-/** An edit clears "viewed", because the client hasn't seen the new text, and gives a fresh 30 days. */
+/** An edit clears "viewed" and the client opens, because the client hasn't seen the new text, and gives a fresh 30 days. */
 export const PUT = (request: NextRequest) => handle(request, async () => {
   const b = await request.json().catch(() => null), d = readDetails(b), e = editedText(b?.body_md)
   if (d.error !== undefined) return json({ error: d.error }, 400)
   if (e.error !== undefined) return json({ error: e.error }, 400)
   const body = e.text ?? d.body, terms = JSON.stringify({ ...d.terms, text_edited: body !== d.body })
   const rows = UUID.test(b?.id || '') ? await q(
-    `update esign.agreements set status = 'sent', viewed_at = null, body_md = $3, body_sha256 = $4, terms = $5::jsonb, signer_name = $6, signer_email = $7, company = $8, payment_url = $9, amount_cents = $10,
+    `update esign.agreements set status = 'sent', viewed_at = null, client_first_viewed_at = null, client_last_viewed_at = null, client_view_count = 0, body_md = $3, body_sha256 = $4, terms = $5::jsonb, signer_name = $6, signer_email = $7, company = $8, payment_url = $9, amount_cents = $10,
             title = $11, template_key = $12, expires_at = now() + interval '30 days', updated_at = now()
       where id = $1 and opp_ref = $2 and created_by = 'deal-desk' and status in ('sent','viewed') returning ${FIELDS}`,
     [b.id, d.ref, body, sha256(body), terms, d.signer_name, d.signer_email, d.company, d.payment_url || null, d.funding, d.title, d.key],
