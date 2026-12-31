@@ -7,6 +7,8 @@ type Input = { key: string; label: string; required?: boolean; value?: string }
 type Props = {
   token: string
   status: string
+  /** Set when ShiFt opened its Preview link. The agreement can be read but not signed. */
+  preview: { code: string; by: string } | null
   paid: boolean
   segments: Segment[]
   bodySha256: string
@@ -45,8 +47,9 @@ export default function SignClient(p: Props) {
   const initialsDone = initialsList.every((s) => (initials[s.key] || '').trim().length >= 2)
 
   useEffect(() => {
-    if (p.status === 'sent') fetch(`/api/esign/${p.token}/view`, { method: 'POST' }).catch(() => {})
-  }, [p.status, p.token])
+    if (p.status === 'sent' || p.status === 'viewed') fetch(`/api/esign/${p.token}/view`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p.preview ? { preview: p.preview.code, by: p.preview.by } : {}) }).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     const n = (vals.signer_name || '').trim()
@@ -216,6 +219,16 @@ export default function SignClient(p: Props) {
           {!p.paid && p.paymentUrl ? <p className="sub" style={{ marginTop: 12, marginBottom: 0 }}>Payment is handled securely by Stripe.</p> : null}
         </section>
       </>
+    )
+  }
+
+  if (p.preview) {
+    return (
+      <section className="sx-card" aria-label="Agreement">
+        <div className="sx-doc">
+          {p.segments.map((s, i) => (s.type === 'html' ? <div key={i} dangerouslySetInnerHTML={{ __html: s.html }} /> : <div key={i} className="sx-init"><span>{s.label}</span></div>))}
+        </div>
+      </section>
     )
   }
 
